@@ -1,4 +1,4 @@
-from models import EmailAction, EmailObservation, EmailState
+from server.models import EmailAction, EmailObservation, EmailState
 import random
 
 class EmailEnv:
@@ -7,31 +7,21 @@ class EmailEnv:
         self.reset()
 
     def reset(self):
-        self.tasks = [
-            {
-                "type": "easy",
-                "email": "Customer: I want a refund, product damaged",
-                "correct_class": "urgent"
-            },
-            {
-                "type": "medium",
-                "email": "Customer: Where is my order?",
-                "correct_class": "normal"
-            },
-            {
-                "type": "hard",
-                "email": "Customer: I was double charged and no support responded",
-                "correct_class": "urgent"
-            }
+        self.inbox = [
+            {"text": "Refund request for damaged product", "priority": "high"},
+            {"text": "Where is my order?", "priority": "medium"},
+            {"text": "Thanks for the service", "priority": "low"},
         ]
 
-        self.current_task = random.choice(self.tasks)
+        random.shuffle(self.inbox)
+
         self.step_count = 0
         self.done = False
         self.actions = []
+        self.current_index = 0
 
         return EmailObservation(
-            email_text=self.current_task["email"],
+            email_text=self.inbox[self.current_index]["text"],
             step=0,
             history=[]
         )
@@ -39,19 +29,20 @@ class EmailEnv:
     def step(self, action: EmailAction):
         self.step_count += 1
 
-        # Save actions
+        current_email = self.inbox[self.current_index]
+        reward = 0.0
+
         self.actions.append({
             "type": action.action_type,
-            "content": action.content
+            "content": action.content,
+            "email": current_email["text"]
         })
 
-        reward = 0.0
-        email = self.current_task["email"]
-        correct_class = self.current_task["correct_class"]
-
-        # 🔹 CLASSIFICATION
+        # 🔹 PRIORITY DECISION
         if action.action_type == "classify":
-            if action.content == correct_class:
+            if current_email["priority"] == "high" and action.content == "urgent":
+                reward = 1.0
+            elif current_email["priority"] == "medium" and action.content == "normal":
                 reward = 1.0
             else:
                 reward = 0.2
@@ -62,16 +53,17 @@ class EmailEnv:
 
             if "sorry" in response:
                 reward = 1.0
-                self.done = True
             else:
                 reward = 0.2
 
-        # 🔹 FORCE TERMINATION
-        if self.step_count >= 3:
-            self.done = True
+            # move to next email
+            self.current_index += 1
+
+            if self.current_index >= len(self.inbox):
+                self.done = True
 
         obs = EmailObservation(
-            email_text=email,
+            email_text=self.inbox[self.current_index]["text"] if not self.done else "",
             step=self.step_count,
             history=[a["type"] for a in self.actions]
         )
@@ -84,24 +76,19 @@ class EmailEnv:
             done=self.done
         )
 
-    # 🔥 CLEAN GRADER
     def grade_episode(self):
-        classified_correctly = False
-        responded_properly = False
+        score = 0.0
+        total = len(self.inbox)
 
         for action in self.actions:
             if action["type"] == "classify":
-                if action["content"] == self.current_task["correct_class"]:
-                    classified_correctly = True
+                if "refund" in action["email"].lower() and action["content"] == "urgent":
+                    score += 0.3
+                elif "order" in action["email"].lower() and action["content"] == "normal":
+                    score += 0.3
 
             if action["type"] == "respond":
                 if action["content"] and "sorry" in action["content"].lower():
-                    responded_properly = True
+                    score += 0.7 / total
 
-        score = 0.0
-        if classified_correctly:
-            score += 0.5
-        if responded_properly:
-            score += 0.5
-
-        return score
+        return min(score, 1.0)

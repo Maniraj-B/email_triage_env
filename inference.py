@@ -1,7 +1,7 @@
 import requests
 import time
 
-BASE_URL = "http://127.0.0.1:8000"
+BASE_URL = "https://manirajb-email-triage-env.hf.space"
 
 MAX_STEPS = 5
 
@@ -28,18 +28,16 @@ def log_end(success, steps, score, rewards):
 def decide_action(observation, step):
     email = observation["email_text"].lower()
 
-    # Step 1 → classify
-    if step == 1:
+    # classify first
+    if step % 2 == 1:
         if "refund" in email or "charged" in email:
             return {"action_type": "classify", "content": "urgent"}
         else:
             return {"action_type": "classify", "content": "normal"}
-
-    # Step 2 → respond
     else:
         return {
             "action_type": "respond",
-            "content": "Sorry for the issue, we will resolve it immediately"
+            "content": "Sorry for the issue, we will resolve it"
         }
 
 
